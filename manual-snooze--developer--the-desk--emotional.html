@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<!--
+  manual-snooze | developer | the-desk | emotional               r1 · 2026-07-13
+  System: THE DESK (briefs/manual-snooze-animation-direction-set2.md, Set 2 p6)
+  Locks: every scene element is a PHYSICAL OBJECT — heavy-paper slips with a
+  thickness edge, a cast shadow, and a landing rotation; the drawer; a physical
+  keycap and a physical button. No flat design, no cards-in-a-UI, no faces, no
+  cute · motion = fall / land / stack / slide ONLY, every easing physical:
+  gravity integration on the way down, overshoot + rotation settle on landing,
+  friction decay on skids, an accelerating pull on slides into the drawer.
+  ease-in-out appears nowhere on this page · driver = physics (slips spawn on
+  their own schedule) plus the visitor's hand (pointer + touch drag; a real
+  keyboard button files slips for non-pointer users) · composition = ONE desk
+  surface, position:sticky, full-bleed, one fixed top-down camera, all page
+  long; prose sits on the surface on a soft unbordered scrim · payoff = the
+  clear desk: your task plus the one amber slip, drawer closed and labelled
+  with times, held with real space.
+  The interaction IS the argument: in the problem section slips land faster
+  than a hand can move them (config: spawn interval tightens 1.7s -> 0.56s).
+  Twenty seconds of that, then the drawer.
+  Camera note (documented directorial reading, flagged in the brief sub-file):
+  "drawer contents from the side" is honored inside the one-camera rule as the
+  drawer's open interior — top-down into the tray, slips resting in a row,
+  each stamped with its hour.
+  Colors: base = bone paper (a slip in its normal state) · muted = dimmed
+  paper (in the drawer, not your problem yet) · amber = the one slip that
+  needs a person now. The returned slip lands dimmed and shifts to full paper
+  on settle (muted -> base, never a new color).
+  Times on slips are the two verified preset resolutions: This Evening =
+  6:00 PM, Tomorrow Morning = 8:00 AM (briefs/manual-snooze.md §Facts).
+  Reduced motion / no JS: the sticky canvas never renders; three composed
+  stills (empty desk / buried desk / clear desk with closed labelled drawer)
+  carry the argument in flow. body starts class="rm"; JS opts out.
+  Scenario stat (in-scene, not telemetry): one afternoon, many asks, ONE that
+  needed a person the moment it landed.
+  Option: DOM tickets + hand-rolled rAF physics (no libraries, no canvas).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>It all lands on you · AMC Snooze</title>
+<meta name="description" content="Every ask lands on your desk the moment it is ready, not the moment you are. Snooze is the drawer: give each slip an hour and the desk stays clear.">
+<style>
+  :root{
+    --bg:#030712;
+    --surface1:#0e1119;                 /* desk center */
+    --paper:#e9e7e0;                    /* base: a slip in its normal state */
+    --paper-edge:#b8b5aa;
+    --paper-ink:#23262d;
+    --paper-dim:#8f8d86;                /* muted: in the drawer, waiting */
+    --amber:#fbbf24;                    /* needs a person now */
+    --text:#fff; --text-2:rgba(255,255,255,.85); --body:#9ca3af;
+    --faint:rgba(255,255,255,.5);
+    --maxw:1100px; --sbw:0px;
+    --font:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+    --mono:ui-monospace,'Cascadia Mono','Segoe UI Mono',Consolas,Menlo,monospace;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+  body{background:var(--bg);color:var(--text);font-family:var(--font);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+  .wrap{width:100%;max-width:var(--maxw);margin:0 auto;padding:0 24px}
+  :focus-visible{outline:2px solid var(--text-2);outline-offset:3px}
+
+  /* ── fixed badge: a small physical keycap that drops in and settles ── */
+  .hk-fixed{position:fixed;top:0;left:max(24px,calc((100vw - var(--sbw) - var(--maxw))/2 + 24px));padding:16px 14px 10px 0;background:var(--bg);display:flex;align-items:center;gap:9px;z-index:40;visibility:hidden}
+  .hk-fixed.on{visibility:visible}
+  .hk-fixed.on .capobj{animation:capdrop .32s cubic-bezier(.3,1.5,.55,1) both}
+  @keyframes capdrop{from{transform:translateY(-22px)}to{transform:translateY(0)}}
+  body.rm .hk-fixed{display:none}
+  .capobj{width:26px;height:26px;border-radius:6px;background:linear-gradient(180deg,#2a2f3a,#1a1e27);border-bottom:3px solid #0d1017;box-shadow:0 5px 10px rgba(0,0,0,.55);display:grid;place-items:center;color:var(--text-2);font-family:var(--mono);font-weight:700;font-size:13px}
+  .hk-fixed .name{font-size:12px;font-weight:600;color:var(--text-2)}
+
+  /* ── hero strip: the keycap as an object on the desk ── */
+  .strip{display:flex;align-items:center;gap:16px;margin-bottom:26px}
+  .strip .capobj{width:50px;height:50px;border-radius:10px;font-size:23px;border-bottom-width:4px;box-shadow:0 10px 22px rgba(0,0,0,.6);transform:rotate(-3deg)}
+  .strip .lab{font-size:11px;font-weight:600;letter-spacing:.14em;color:var(--faint)}
+
+  h1{font-size:clamp(2rem,5vw,3rem);font-weight:700;line-height:1.14;letter-spacing:-.02em}
+  h2{font-size:clamp(1.5rem,3.2vw,2.1rem);font-weight:700;line-height:1.2;letter-spacing:-.015em}
+  p{color:var(--body);font-size:1.05rem;line-height:1.65;margin-top:14px;max-width:560px}
+  p strong{color:var(--text-2);font-weight:600}
+  .kbd{display:inline-grid;place-items:center;min-width:21px;height:21px;padding:0 5px;border-radius:5px;background:linear-gradient(180deg,#2a2f3a,#1a1e27);border-bottom:2px solid #0d1017;color:var(--text-2);font-family:var(--mono);font-weight:700;font-size:12px;vertical-align:-4px}
+
+  /* ── the desk: one sticky surface, one camera, all page long ── */
+  .deskwrap{position:relative}
+  .deskstick{position:sticky;top:0;height:100vh;overflow:hidden;background:
+    radial-gradient(120% 90% at 50% 42%, var(--surface1) 0%, #070a10 58%, var(--bg) 100%)}
+  body.rm .deskstick{display:none}
+  .grain{position:absolute;inset:0;background:
+    radial-gradient(1200px 500px at 30% 20%, rgba(255,255,255,.016), transparent 60%),
+    radial-gradient(900px 420px at 74% 70%, rgba(255,255,255,.012), transparent 60%)}
+
+  /* tickets: heavy paper with a thickness edge and an honest shadow */
+  .ticket{position:absolute;left:0;top:0;width:168px;height:96px;border-radius:3px;
+    background:linear-gradient(180deg,var(--paper) 0%,#dedcd3 100%);
+    border-bottom:3px solid var(--paper-edge);
+    box-shadow:0 2px 3px rgba(0,0,0,.5),0 10px 22px rgba(0,0,0,.42);
+    color:var(--paper-ink);padding:10px 12px;user-select:none;touch-action:none;will-change:transform}
+  .ticket.air{box-shadow:0 10px 8px rgba(0,0,0,.34),0 34px 52px rgba(0,0,0,.5)}
+  .ticket .kind{font-family:var(--mono);font-size:8.5px;letter-spacing:.22em;color:#7b7f83;display:flex;justify-content:space-between}
+  .ticket .kind .tm{letter-spacing:.06em}
+  .ticket .nm{margin-top:9px;font-size:13.5px;font-weight:650;line-height:1.25}
+  .ticket .stamp{position:absolute;right:9px;bottom:8px;font-family:var(--mono);font-size:10.5px;font-weight:700;color:#565a61;visibility:hidden}
+  .ticket.stamped .stamp{visibility:visible}
+  .ticket.amber{border-left:6px solid var(--amber)}
+  .ticket.amber .kind{color:#8a6a14}
+  .ticket.amber .kind .tm{color:#8a6a14;font-weight:700}
+  .ticket.task{width:190px;height:104px}
+  .ticket.dim{background:linear-gradient(180deg,var(--paper-dim),#7f7d77);border-bottom-color:#5f5d58}
+  .ticket.grab{cursor:grab}
+  .ticket.grab:active{cursor:grabbing}
+
+  /* the drawer: face always on the desk; the tray slides out from behind it */
+  .tray{position:absolute;left:50%;bottom:86px;width:min(640px,84vw);margin-left:min(-320px,-42vw);height:118px;border-radius:8px 8px 0 0;
+    background:linear-gradient(180deg,#0a0d13,#10141d);
+    box-shadow:inset 0 14px 26px rgba(0,0,0,.75),inset 0 -4px 10px rgba(0,0,0,.5);
+    transform:translateY(126px);transition:transform .42s cubic-bezier(.3,1.25,.45,1);z-index:1;padding:12px 14px 0}
+  .tray.open{transform:translateY(0)}
+  body.rm .tray{transition:none}
+  .tray .traylab{font-family:var(--mono);font-size:9px;letter-spacing:.26em;color:rgba(255,255,255,.35)}
+  .tabs{display:flex;gap:8px;margin-top:9px;align-items:flex-end;overflow:hidden}
+  .tab{flex:0 0 auto;width:84px;height:52px;border-radius:2px;background:linear-gradient(180deg,var(--paper-dim),#7f7d77);border-bottom:2px solid #5f5d58;box-shadow:0 3px 7px rgba(0,0,0,.5);padding:6px 7px;color:#2c2e33}
+  .tab .h{font-family:var(--mono);font-size:10px;font-weight:700;color:#3c3f45}
+  .tab .n{font-size:9px;line-height:1.2;margin-top:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .tab.more{display:grid;place-items:center;font-family:var(--mono);font-size:11px;color:#3c3f45}
+  .drawerface{position:absolute;left:50%;bottom:0;width:min(680px,90vw);margin-left:min(-340px,-45vw);height:88px;border-radius:10px 10px 0 0;
+    background:linear-gradient(180deg,#181d27 0%,#10141c 70%,#0b0e15 100%);
+    border-top:1px solid rgba(255,255,255,.09);
+    box-shadow:0 -14px 34px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.05);z-index:3}
+  .drawerface .pull{position:absolute;left:50%;top:34px;width:120px;height:9px;margin-left:-60px;border-radius:5px;background:linear-gradient(180deg,#060810,#141926);box-shadow:inset 0 2px 4px rgba(0,0,0,.85),0 1px 0 rgba(255,255,255,.06)}
+  .facelabels{position:absolute;left:0;right:0;top:58px;display:flex;justify-content:center;gap:22px;font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;color:rgba(233,231,224,.5)}
+
+  .ticketlayer{position:absolute;inset:0;z-index:2}
+
+  /* prose rides the surface on a soft unbordered scrim */
+  .secs{position:relative;margin-top:-100vh;z-index:5;pointer-events:none}
+  body.rm .secs{margin-top:0}
+  .sec{min-height:100vh;display:flex;align-items:center}
+  .sec .txt{position:relative;max-width:600px;padding:24px 4px;pointer-events:auto}
+  .sec .txt::before{content:"";position:absolute;inset:-40px -70px;z-index:-1;
+    background:radial-gradient(ellipse at 42% 50%, rgba(3,7,18,.9) 0%, rgba(3,7,18,.55) 46%, rgba(3,7,18,0) 74%)}
+  #sec-hero{min-height:104vh;align-items:flex-start}
+  #sec-hero .txt{margin-top:11vh}
+  #sec-problem{min-height:175vh;align-items:flex-start}
+  #sec-problem .txt{margin-top:14vh}
+  #sec-mech{min-height:165vh}
+  #sec-proof{min-height:130vh}
+  #sec-proof .txt{max-width:520px}
+  #sec-close{min-height:140vh;align-items:flex-start}
+  #sec-close .txt{margin-top:34vh}
+
+  .steps{margin:18px 0 0;padding:0;list-style:none}
+  .steps li{color:var(--body);font-size:1rem;line-height:1.6;margin-top:11px;padding-left:32px;position:relative;max-width:560px}
+  .steps li .no{position:absolute;left:0;top:0;color:var(--text-2);font-family:var(--mono);font-weight:700}
+
+  /* physical button (also the keyboard path for filing slips) */
+  .pbtn{display:inline-block;margin-top:18px;padding:12px 26px;border:0;border-radius:9px;cursor:pointer;
+    background:linear-gradient(180deg,var(--paper),#d9d7cd);color:var(--paper-ink);font-family:var(--font);font-weight:700;font-size:.98rem;
+    border-bottom:4px solid var(--paper-edge);box-shadow:0 8px 18px rgba(0,0,0,.5);text-decoration:none}
+  .pbtn:hover{transform:translateY(-1px)}
+  .pbtn:active{transform:translateY(2px);border-bottom-width:2px;box-shadow:0 4px 9px rgba(0,0,0,.5)}
+  body.rm .pbtn:hover,body.rm .pbtn:active{transform:none}
+  .path{margin-top:14px;color:var(--faint);font-size:.95rem}
+  .fineprint{color:var(--faint);font-size:12.5px;line-height:1.7;max-width:560px;margin-top:7vh}
+
+  /* ── reduced-motion / no-JS: three composed stills instead of the canvas ── */
+  .still{display:none;position:relative;height:46vh;min-height:330px;border-radius:14px;overflow:hidden;margin:26px 0 8px;
+    background:radial-gradient(120% 100% at 50% 40%, var(--surface1) 0%, #070a10 62%, #05070d 100%)}
+  body.rm .still{display:block}
+  .still .ticket{position:absolute;transition:none}
+  .still .drawerface{width:min(520px,80%);margin-left:max(-260px,-40%)}
+  body.rm .sec{min-height:0;padding:9vh 0 3vh}
+  body.rm #sec-hero .txt,body.rm #sec-problem .txt,body.rm #sec-close .txt{margin-top:0}
+  body.rm #fileBtn{display:none}
+  body.rm .sec .txt::before{display:none}
+
+  @media(max-width:700px){
+    .ticket{width:132px;height:80px;padding:8px 10px}
+    .ticket .nm{font-size:11.5px;margin-top:6px}
+    .ticket.task{width:150px;height:86px}
+    #sec-problem{min-height:190vh}
+    .sec .txt::before{inset:-30px -34px}
+  }
+</style>
+</head>
+<body class="rm">
+<div class="hk-fixed" id="hkf" aria-hidden="true"><span class="capobj">H</span><span class="name">Snooze</span></div>
+
+<div class="deskwrap" id="deskwrap">
+
+  <!-- the one surface: sticky, full bleed, one fixed camera -->
+  <div class="deskstick" id="deskstick" aria-hidden="true">
+    <div class="grain"></div>
+    <div class="tray" id="tray"><div class="traylab">WAITING · COMES BACK ON ITS OWN</div><div class="tabs" id="tabs"></div></div>
+    <!-- CLAIM: give a slip an hour and it leaves the desk until that hour -->
+    <div class="drawerface" id="drawerface"><div class="pull"></div><div class="facelabels" id="facelabels"></div></div>
+    <div class="ticketlayer" id="ticketlayer"></div>
+  </div>
+
+  <div class="secs">
+
+    <!-- ══ HERO ══════════════════════════════════════════════════════ -->
+    <!-- CLAIM: every ask is a physical thing that lands on your desk on its own schedule -->
+    <section class="sec" id="sec-hero" data-beat="hero">
+      <div class="wrap"><div class="txt" id="heroHead">
+        <div class="strip"><span class="capobj">H</span><span class="lab">SNOOZE</span></div>
+        <h1>It all lands on you</h1>
+        <p>Every ask an agent sends arrives the moment it is ready, not the moment
+        you are. <strong>Each one is another slip on your desk.</strong></p>
+      </div></div>
+    </section>
+
+    <!-- RM still 1: the empty desk -->
+    <div class="wrap"><figure class="still" aria-label="An almost empty desk: your task sheet and one slip that just landed.">
+      <div class="ticket task" style="left:26%;top:30%;transform:rotate(-1.5deg)">
+        <div class="kind"><span>YOUR TASK</span></div><div class="nm">auth refactor, worktree 2</div>
+      </div>
+      <div class="ticket" style="left:58%;top:52%;transform:rotate(3deg)">
+        <div class="kind"><span>SESSION ASK</span><span class="tm">12:41 PM</span></div><div class="nm">deploy key, y or n</div>
+      </div>
+    </figure></div>
+
+    <!-- ══ PROBLEM (interactive) ═════════════════════════════════════ -->
+    <!-- CLAIM: you cannot keep the desk clear by hand; they land faster than you can move them -->
+    <section class="sec" id="sec-problem" data-beat="rain">
+      <div class="wrap"><div class="txt">
+        <h2>Try to keep it clear</h2>
+        <p>Slips are about to land faster than you can move them.
+        <strong>Drag them anywhere.</strong> Keep your task in sight if you can.
+        This is one afternoon, compressed.</p>
+        <p>Somewhere in the pile is the one slip that actually needs a person
+        right now. It looks exactly like the rest while it falls.</p>
+      </div></div>
+    </section>
+
+    <!-- RM still 2: the buried desk -->
+    <div class="wrap"><figure class="still" aria-label="The same desk buried under a pile of slips; the amber one that needed a person is half covered.">
+      <div class="ticket" style="left:20%;top:18%;transform:rotate(-6deg)"><div class="kind"><span>SESSION ASK</span><span class="tm">1:02 PM</span></div><div class="nm">which API, old or new</div></div>
+      <div class="ticket" style="left:47%;top:12%;transform:rotate(4deg)"><div class="kind"><span>SESSION ASK</span><span class="tm">1:18 PM</span></div><div class="nm">tests passing, review?</div></div>
+      <div class="ticket" style="left:66%;top:24%;transform:rotate(-3deg)"><div class="kind"><span>SESSION ASK</span><span class="tm">1:34 PM</span></div><div class="nm">rename module?</div></div>
+      <div class="ticket" style="left:28%;top:38%;transform:rotate(2deg)"><div class="kind"><span>SESSION ASK</span><span class="tm">1:55 PM</span></div><div class="nm">merge conflict</div></div>
+      <div class="ticket task" style="left:44%;top:34%;transform:rotate(-1.5deg)"><div class="kind"><span>YOUR TASK</span></div><div class="nm">auth refactor, worktree 2</div></div>
+      <div class="ticket amber" style="left:38%;top:47%;transform:rotate(5deg)"><div class="kind"><span>NEEDS YOU NOW</span><span class="tm">2:47 PM</span></div><div class="nm">prod alert, checkout down</div></div>
+      <div class="ticket" style="left:57%;top:44%;transform:rotate(-7deg)"><div class="kind"><span>SESSION ASK</span><span class="tm">2:51 PM</span></div><div class="nm">env var missing</div></div>
+      <div class="ticket" style="left:23%;top:58%;transform:rotate(6deg)"><div class="kind"><span>SESSION ASK</span><span class="tm">3:06 PM</span></div><div class="nm">"continue?"</div></div>
+      <div class="ticket" style="left:49%;top:60%;transform:rotate(-2deg)"><div class="kind"><span>SESSION ASK</span><span class="tm">3:19 PM</span></div><div class="nm">retry failed job</div></div>
+      <div class="ticket" style="left:68%;top:56%;transform:rotate(8deg)"><div class="kind"><span>SESSION ASK</span><span class="tm">3:28 PM</span></div><div class="nm">schema change ok?</div></div>
+      <div class="ticket" style="left:36%;top:70%;transform:rotate(-4deg)"><div class="kind"><span>SESSION ASK</span><span class="tm">3:41 PM</span></div><div class="nm">docker tag</div></div>
+    </figure></div>
+
+    <!-- ══ MECHANISM ═════════════════════════════════════════════════ -->
+    <!-- CLAIM: one drag gives a slip an hour; it leaves the desk and cannot land again before then -->
+    <section class="sec" id="sec-mech" data-beat="drawer">
+      <div class="wrap"><div class="txt">
+        <h2>The drawer</h2>
+        <p><strong>Drag any slip into the drawer.</strong> It takes an hour on
+        its way in, and the desk stops owning it until then. In AMC the drawer
+        is one key: click a session, press <span class="kbd">H</span>, give it
+        a time.</p>
+        <ol class="steps" id="steps">
+          <li><span class="no">1</span>Click the session. Press <span class="kbd">H</span>.
+          Or right-click it and pick Snooze.</li>
+          <li><span class="no">2</span>Pick a preset or type a time. Even "tomorow 6pm"
+          works, typos included. It reads the time back before it commits.</li>
+          <li><span class="no">3</span>The ask leaves your list and returns at that
+          time. Nothing gets through earlier.</li>
+        </ol>
+        <button class="pbtn" id="fileBtn" type="button">File the next slip</button>
+      </div></div>
+    </section>
+
+    <!-- ══ PROOF ═════════════════════════════════════════════════════ -->
+    <!-- CLAIM: the clear desk: one slip that needs a person, everything else waiting on its hour -->
+    <section class="sec" id="sec-proof" data-beat="clear">
+      <div class="wrap"><div class="txt">
+        <h2>The desk, clear</h2>
+        <p>One slip left, the one that needs a person right now. The rest are in
+        the drawer with their hours stamped on them. <strong>Nothing lands again
+        until something is due.</strong></p>
+      </div></div>
+    </section>
+
+    <!-- RM still 3: the clear desk, drawer closed and labelled -->
+    <div class="wrap"><figure class="still" aria-label="The desk clear again: your task, the amber slip that needs you, and the closed drawer labelled with return times.">
+      <div class="ticket task" style="left:30%;top:26%;transform:rotate(-1.5deg)"><div class="kind"><span>YOUR TASK</span></div><div class="nm">auth refactor, worktree 2</div></div>
+      <div class="ticket amber" style="left:55%;top:34%;transform:rotate(2deg)"><div class="kind"><span>NEEDS YOU NOW</span><span class="tm">2:47 PM</span></div><div class="nm">prod alert, checkout down</div></div>
+      <div class="drawerface"><div class="pull"></div><div class="facelabels"><span>6:00 PM ×7</span><span>8:00 AM ×6</span></div></div>
+    </figure></div>
+
+    <!-- ══ CLOSE ═════════════════════════════════════════════════════ -->
+    <!-- CLAIM: at its hour the drawer returns the slip on its own; nobody had to check -->
+    <section class="sec" id="sec-close" data-beat="return">
+      <div class="wrap"><div class="txt">
+        <h2>6:00. It comes back on its own.</h2>
+        <p>The drawer opens at the hour you gave it and slides the slip back onto
+        the desk. Nobody checked a list. Nobody remembered. <strong>The desk stays
+        clear, because arriving is no longer the same as interrupting.</strong></p>
+        <a class="pbtn" href="#steps">Teach me snooze</a>
+        <div class="path">Or right now: click a running session, press H, pick a time.</div>
+        <div class="fineprint">The trainer will open here when the Education Hub
+        ships. The afternoon above is staged, not telemetry: many asks, one worth
+        taking the moment it landed. Slip hours are real presets: This Evening is
+        6:00 PM, Tomorrow Morning is 8:00 AM. Snooze is on every AMC session today.</div>
+      </div></div>
+    </section>
+
+  </div>
+</div>
+
+<script>
+/* THE DESK · fall / land / stack / slide — gravity, overshoot, friction.
+   Physics spawns slips; the visitor's hand moves them; the drawer files them.
+   Reduced motion / no JS: body keeps .rm and the three stills carry the page. */
+(function(){
+  "use strict";
+  var CONFIG = {
+    gravity: 3400,                    /* px/s^2 straight down */
+    spawnStartMs: 1700, spawnMinMs: 560, spawnAccel: .9,
+    rainCount: (innerWidth < 700 ? 10 : 15),
+    amberAt: 8,                       /* the real one lands mid-pile */
+    reboundK: .16,                    /* landing overshoot */
+    frictionHalfLifeMs: 110,          /* skid decay */
+    fileMs: 320,                      /* slide into the drawer */
+    autoFileGapMs: 380,
+    stamps: ["6:00 PM","8:00 AM"],    /* This Evening · Tomorrow Morning (verified) */
+    names: ["which API, old or new","tests passing, review?","rename module?","merge conflict",
+            "env var missing","“continue?”","retry failed job","schema change ok?",
+            "docker tag","port 3000 in use","cache looks stale","bump the version?",
+            "lint config drift","rebase finished","pick a branch name"],
+    amberName: "prod alert, checkout down", amberTime: "2:47 PM"
+  };
+
+  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches || !window.IntersectionObserver){
+    return; /* body keeps .rm: the three composed stills ARE the page */
+  }
+  document.body.classList.remove("rm");
+
+  var layer = document.getElementById("ticketlayer");
+  var stick = document.getElementById("deskstick");
+  var tray = document.getElementById("tray");
+  var tabs = document.getElementById("tabs");
+  var faceEl = document.getElementById("drawerface");
+  var faceLabels = document.getElementById("facelabels");
+  var W = function(){ return stick.clientWidth; };
+  var H = function(){ return stick.clientHeight; };
+
+  var tickets = [], zTop = 10, stampFlip = 0, filedCount = {},
+      raining = false, rained = 0, drawerOpen = false, filingEnabled = false,
+      autoFiling = false, firstFiled = false, beats = {};
+
+  function el(cls, html){ var d = document.createElement("div"); d.className = cls; d.innerHTML = html; return d; }
+
+  function makeTicket(o){
+    var kindRow = o.amber
+      ? '<div class="kind"><span>NEEDS YOU NOW</span><span class="tm">'+CONFIG.amberTime+'</span></div>'
+      : (o.task ? '<div class="kind"><span>YOUR TASK</span></div>'
+                : '<div class="kind"><span>SESSION ASK</span><span class="tm">'+o.time+'</span></div>');
+    var d = el("ticket grab" + (o.amber?" amber":"") + (o.task?" task":""),
+      kindRow + '<div class="nm">'+o.name+'</div><div class="stamp"></div>');
+    layer.appendChild(d);
+    var t = {
+      el: d, x: o.x, y: o.y, vx: o.vx||0, vy: o.vy||0,
+      rot: o.rot||0, targetRot: (Math.random()*14-7),
+      targetY: o.targetY!=null?o.targetY:o.y,
+      phase: o.phase||"rest", bounced: false, settleT: 0,
+      amber: !!o.amber, task: !!o.task, w: d.offsetWidth, h: d.offsetHeight
+    };
+    d.style.zIndex = ++zTop;
+    if(t.phase === "fall") d.classList.add("air");
+    tickets.push(t); draw(t); bindDrag(t);
+    if(t.phase !== "rest") kick();   /* a spawned mover must wake the loop */
+    return t;
+  }
+  function draw(t){
+    var s = t.phase==="fall" ? (1 + .05*Math.min(1,Math.max(0,(t.targetY-t.y)/520))) : 1;
+    t.el.style.transform = "translate("+t.x.toFixed(1)+"px,"+t.y.toFixed(1)+"px) rotate("+t.rot.toFixed(2)+"deg)"+(s!==1?" scale("+s.toFixed(3)+")":"");
+  }
+
+  /* spawn zones keep the pile off the prose column's left edge */
+  function spawnX(){ var w=W(); var min=Math.min(w*.38, 460), max=w - 210; return min + Math.random()*(max-min); }
+  function spawnTargetY(){ var h=H(); return h*.16 + Math.random()*h*.5; }
+
+  function dropTicket(opts){
+    var x = opts.x!=null?opts.x:spawnX();
+    var t = makeTicket({
+      x:x, y:-140, vx:(Math.random()*40-20), vy:0,
+      rot:(Math.random()*10-5), targetY:opts.targetY!=null?opts.targetY:spawnTargetY(),
+      phase:"fall", amber:opts.amber, task:opts.task,
+      name:opts.name, time:opts.time
+    });
+    kick(); return t;
+  }
+
+  /* ── the physics loop ── */
+  var raf = null, lastTs = 0, running = false;
+  function kick(){ if(!raf){ lastTs = 0; raf = requestAnimationFrame(step); } }
+  function step(ts){
+    raf = null;
+    var dt = lastTs ? Math.min(.032, (ts-lastTs)/1000) : .016; lastTs = ts;
+    var busy = false;
+    tickets.forEach(function(t){
+      if(t.phase === "fall"){
+        busy = true;
+        t.vy += CONFIG.gravity*dt; t.y += t.vy*dt; t.x += t.vx*dt;
+        if(t.vy > 0 && t.y >= t.targetY){   /* land only on the way down (returns arc up first) */
+          if(!t.bounced && t.vy > 700){ t.bounced = true; t.vy = -t.vy*CONFIG.reboundK; t.y = t.targetY; }
+          else { t.y = t.targetY; t.phase = "settle"; t.settleT = 0; t.el.classList.remove("air"); }
+        }
+      } else if(t.phase === "settle"){
+        busy = true;
+        t.settleT += dt;
+        var p = Math.min(1, t.settleT/.16);
+        t.rot += (t.targetRot - t.rot)*Math.min(1, dt*14);
+        if(p >= 1){ t.phase = "rest"; t.rot = t.targetRot;
+          if(t.retDim){ t.retDim = false; t.el.classList.remove("dim"); } /* muted -> base on settle */
+        }
+      } else if(t.phase === "skid"){
+        busy = true;
+        var k = Math.pow(.5, dt*1000/CONFIG.frictionHalfLifeMs);
+        t.vx *= k; t.vy *= k; t.x += t.vx*dt; t.y += t.vy*dt;
+        t.rot += (t.targetRot - t.rot)*Math.min(1, dt*8);
+        clampIn(t);
+        if(Math.hypot(t.vx,t.vy) < 26){ t.phase = "rest"; t.el.classList.remove("air"); }
+      } else if(t.phase === "file"){
+        busy = true;
+        t.fileT += dt;
+        var q = Math.min(1, t.fileT/(CONFIG.fileMs/1000));
+        var e = q*q*(0.6+0.4*q);                    /* accelerating pull, not ease-in-out */
+        t.x = t.fx + (t.gx - t.fx)*e; t.y = t.fy + (t.gy - t.fy)*e;
+        t.rot += (0 - t.rot)*Math.min(1, dt*10);
+        t.el.style.opacity = String(1 - .25*e);
+        if(q >= 1){ fileLanded(t); }
+      } else if(t.phase === "drag"){
+        busy = true;
+      }
+      if(t.phase !== "gone") draw(t);
+    });
+    if(busy && !document.hidden) raf = requestAnimationFrame(step);
+  }
+  function clampIn(t){
+    var w=W(), h=H();
+    t.x = Math.max(6, Math.min(w - t.w - 6, t.x));
+    t.y = Math.max(6, Math.min(h - t.h - 96, t.y));
+  }
+
+  /* ── the hand ── */
+  function bindDrag(t){
+    t.el.addEventListener("pointerdown", function(ev){
+      if(t.phase === "file" || t.phase === "gone") return;
+      t.phase = "drag"; t.el.setPointerCapture(ev.pointerId);
+      t.el.style.zIndex = ++zTop; t.el.classList.add("air");
+      t.gox = ev.clientX - t.x; t.goy = ev.clientY - t.y;
+      t.lx = ev.clientX; t.ly = ev.clientY; t.lt = performance.now();
+      t.vx = 0; t.vy = 0; ev.preventDefault(); kick();
+    });
+    t.el.addEventListener("pointermove", function(ev){
+      if(t.phase !== "drag") return;
+      var now = performance.now(), dts = Math.max(8, now - t.lt)/1000;
+      t.vx = (ev.clientX - t.lx)/dts; t.vy = (ev.clientY - t.ly)/dts;
+      t.lx = ev.clientX; t.ly = ev.clientY; t.lt = now;
+      t.x = ev.clientX - t.gox; t.y = ev.clientY - t.goy;
+      t.rot += (0 - t.rot)*.2; kick();
+    });
+    function release(ev){
+      if(t.phase !== "drag") return;
+      if(filingEnabled && !t.task && !t.amber && overDrawer(t)){ fileTicket(t, true); return; }
+      if((t.task || t.amber) && overDrawer(t)){
+        /* the desk refuses: this one is yours right now — it skids back out */
+        t.vy = -520; t.vx = (t.x + t.w/2 > W()/2 ? -240 : 240);
+      }
+      t.phase = "skid"; t.vx *= .9; t.vy *= .9;
+      t.targetRot = Math.random()*10-5; kick();
+    }
+    t.el.addEventListener("pointerup", release);
+    t.el.addEventListener("pointercancel", release);
+  }
+  function overDrawer(t){
+    var fr = faceEl.getBoundingClientRect(), sr = stick.getBoundingClientRect();
+    var cx = t.x + t.w/2, cy = t.y + t.h/2;
+    var top = (drawerOpen ? tray.getBoundingClientRect().top : fr.top) - sr.top - 30;
+    return cy > top && cx > fr.left - sr.left - 20 && cx < fr.right - sr.left + 20;
+  }
+
+  /* ── filing: stamp an hour, slide it in, rest it in the tray ── */
+  function nextStamp(){ return CONFIG.stamps[(stampFlip++) % CONFIG.stamps.length]; }
+  function fileTicket(t, byHand){
+    if(t.phase === "file" || t.phase === "gone") return;
+    var stamp = nextStamp();
+    t.el.querySelector(".stamp").textContent = stamp;
+    t.el.classList.add("stamped"); t.el.classList.remove("air");
+    t.stamp = stamp; t.phase = "file"; t.fileT = 0;
+    t.fx = t.x; t.fy = t.y;
+    var fr = faceEl.getBoundingClientRect(), sr = stick.getBoundingClientRect();
+    t.gx = fr.left - sr.left + fr.width/2 - t.w/2;
+    t.gy = (drawerOpen ? tray.getBoundingClientRect().top - sr.top + 8 : fr.top - sr.top - t.h*.4);
+    if(byHand && !firstFiled){ firstFiled = true; setTimeout(autoFileRest, 700); }
+    kick();
+  }
+  function fileLanded(t){
+    t.phase = "gone"; t.el.remove();
+    tickets = tickets.filter(function(x){ return x !== t; });
+    filedCount[t.stamp] = (filedCount[t.stamp]||0) + 1;
+    addTab(t.stamp, t.el.querySelector(".nm") ? t.el.querySelector(".nm").textContent : "");
+    updateFaceLabels();
+  }
+  function addTab(stamp, name){
+    var count = tabs.querySelectorAll(".tab:not(.more)").length;
+    var maxTabs = Math.floor((tray.clientWidth - 28) / 92) - 1;
+    if(count >= maxTabs){
+      var more = tabs.querySelector(".more");
+      var hidden = (parseInt(more && more.dataset.n || "0", 10)) + 1;
+      if(!more){ more = el("tab more",""); tabs.appendChild(more); }
+      more.dataset.n = hidden; more.textContent = "+" + hidden;
+      return;
+    }
+    tabs.appendChild(el("tab", '<div class="h">'+stamp+'</div><div class="n">'+name+'</div>'));
+  }
+  function updateFaceLabels(){
+    faceLabels.innerHTML = "";
+    CONFIG.stamps.forEach(function(s){
+      if(filedCount[s]){
+        var sp = document.createElement("span");
+        sp.textContent = s + " ×" + filedCount[s];
+        faceLabels.appendChild(sp);
+      }
+    });
+  }
+  function autoFileRest(){
+    if(autoFiling) return; autoFiling = true;
+    (function one(){
+      var t = tickets.find(function(x){ return !x.task && !x.amber && (x.phase==="rest"||x.phase==="skid"||x.phase==="settle"); });
+      if(!t){
+        /* stragglers still falling or being dragged: wait for them, don't quit */
+        var pending = tickets.some(function(x){ return !x.task && !x.amber && x.phase !== "file" && x.phase !== "gone"; });
+        if(pending || raining){ setTimeout(one, 320); return; }
+        autoFiling = false; return;
+      }
+      fileTicket(t, false);
+      setTimeout(one, CONFIG.autoFileGapMs);
+    })();
+  }
+  document.getElementById("fileBtn").addEventListener("click", function(){
+    if(!drawerOpen) openDrawer();
+    var t = tickets.find(function(x){ return !x.task && !x.amber && (x.phase==="rest"||x.phase==="skid"||x.phase==="settle"); });
+    if(t){ fileTicket(t, true); }
+  });
+
+  function openDrawer(){ drawerOpen = true; tray.classList.add("open"); }
+  function closeDrawer(){ drawerOpen = false; tray.classList.remove("open"); }
+
+  /* ── the rain: they land faster than a hand can move them ── */
+  function rainTime(i){
+    var mins = 761 + i*13 + (i > CONFIG.amberAt ? 25 : 0);   /* 12:41 PM onward, monotonic */
+    var h = Math.floor(mins/60) % 12 || 12, m = mins % 60;
+    return h + ":" + (m<10?"0":"") + m + " PM";
+  }
+  function startRain(){
+    if(raining) return; raining = true;
+    var interval = CONFIG.spawnStartMs;
+    (function one(){
+      if(rained >= CONFIG.rainCount){ raining = false; return; }
+      var isAmber = (rained === CONFIG.amberAt) && !tickets.some(function(t){ return t.amber; });
+      var nm = CONFIG.names[rained % CONFIG.names.length];
+      dropTicket({ amber: isAmber, name: isAmber ? CONFIG.amberName : nm, time: rainTime(rained) });
+      rained++;
+      interval = Math.max(CONFIG.spawnMinMs, interval*CONFIG.spawnAccel);
+      spawnTimer = setTimeout(one, interval);
+    })();
+  }
+  var spawnTimer = null;
+
+  /* ── beats: each section fires once; jump-past safety settles state ── */
+  var baseDone = false;
+  function ensureBase(){
+    if(baseDone) return; baseDone = true;
+    makeTicket({x: W()*.42, y: H()*.40, rot:-1.5, task:true, name:"auth refactor, worktree 2", phase:"rest"});
+    setTimeout(function(){ dropTicket({name:"deploy key, y or n", time:"12:41 PM"}); }, 900);
+  }
+  function ensureAmber(){
+    if(!tickets.some(function(t){ return t.amber; })){
+      dropTicket({amber:true, name:CONFIG.amberName});
+    }
+  }
+  var BEATS = {
+    hero: function(){ ensureBase(); },
+    rain: function(){ ensureBase(); startRain(); },
+    drawer: function(){
+      ensureBase();
+      if(rained < CONFIG.amberAt + 1){ ensureAmber(); }
+      openDrawer(); filingEnabled = true;
+      /* if the hand never files, the page demonstrates once, then finishes */
+      setTimeout(function(){ if(!firstFiled){ firstFiled = true; autoFileRest(); } }, 9000);
+    },
+    clear: function(){
+      ensureBase(); ensureAmber(); filingEnabled = true;
+      if(spawnTimer){ clearTimeout(spawnTimer); raining = false; }
+      autoFileRest();
+      var wait = setInterval(function(){
+        var left = tickets.some(function(x){ return !x.task && !x.amber; });
+        if(!left && !autoFiling){ clearInterval(wait); closeDrawer(); }
+      }, 300);
+    },
+    "return": function(){
+      var t0 = setInterval(function(){
+        var left = tickets.some(function(x){ return !x.task && !x.amber; });
+        if(left || autoFiling) return;
+        clearInterval(t0);
+        closeDrawer();
+        setTimeout(doReturn, 1100);
+      }, 250);
+    }
+  };
+  function doReturn(){
+    /* CLAIM: at its hour the drawer opens on its own and the slip comes back */
+    openDrawer();
+    var tab = tabs.querySelector(".tab:not(.more)");
+    setTimeout(function(){
+      if(tab) tab.remove();
+      if(filedCount["6:00 PM"]){ filedCount["6:00 PM"]--; updateFaceLabels(); }
+      var fr = faceEl.getBoundingClientRect(), sr = stick.getBoundingClientRect();
+      var t = makeTicket({
+        x: fr.left - sr.left + fr.width/2 - 84, y: tray.getBoundingClientRect().top - sr.top,
+        vx: (Math.random()>.5?90:-90), vy: -1500,
+        rot: 0, targetY: H()*.42, phase: "fall",
+        name: "which API, old or new", time: "1:02 PM"
+      });
+      t.el.classList.add("dim","stamped"); t.retDim = true;   /* muted in, base on settle */
+      t.el.querySelector(".stamp").textContent = "6:00 PM";
+      setTimeout(closeDrawer, 900);
+    }, 500);
+  }
+
+  var beatIO = new IntersectionObserver(function(entries){
+    entries.forEach(function(e){
+      if(!e.isIntersecting) return;
+      var name = e.target.getAttribute("data-beat");
+      /* run every earlier beat first so a jump lands on coherent state */
+      var order = ["hero","rain","drawer","clear","return"];
+      var idx = order.indexOf(name);
+      for(var i=0;i<=idx;i++){
+        if(!beats["_ran_"+order[i]]){ beats["_ran_"+order[i]] = true; BEATS[order[i]](); }
+      }
+    });
+  }, {threshold:.35});
+  document.querySelectorAll("[data-beat]").forEach(function(s){ beatIO.observe(s); });
+
+  /* pause on tab hide; resume cleanly */
+  document.addEventListener("visibilitychange", function(){ if(!document.hidden) kick(); });
+
+  /* fixed badge: drops in when the hero block leaves */
+  var hkf = document.getElementById("hkf");
+  new IntersectionObserver(function(es){
+    es.forEach(function(e){ hkf.classList.toggle("on", !e.isIntersecting); });
+  }, {threshold:0}).observe(document.getElementById("heroHead"));
+})();
+</script>
+<script>
+/* round-7 fleet standard: --sbw = real scrollbar width so badge x == column x */
+(function(){var s=window.innerWidth-document.documentElement.clientWidth;
+document.documentElement.style.setProperty("--sbw",(s>0?s:0)+"px");})();
+</script>
+</body>
+</html>

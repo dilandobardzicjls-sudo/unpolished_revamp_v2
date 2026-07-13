@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<!--
+  manual-snooze | developer | the-receipt | functional          r1 · 2026-07-13
+  System: THE RECEIPT (briefs/manual-snooze-animation-direction-set2.md, Set 2 p4)
+  Locks: glyphs + hairline rules ONLY (no shapes, boxes, icons, UI, illustration) ·
+  itemize / tally / strike / recalculate ONLY (nothing slides, fades, scales or
+  rotates; digits roll because the arithmetic changed) · driver = scroll-triggered
+  one-shots via IntersectionObserver, NOTHING loops (a receipt is a record; every
+  section plays once and holds its end state; no replay controls by design) ·
+  composition = the receipt IS the page: one bill runs down one narrow column
+  (--maxw:720px, badge anchor follows) and the prose is interleaved between line
+  items as part of the same document · payoff = the strike sequence pulls five
+  costs out of the running total, digits rolling down from 2 h 15 min to
+  0 h 21 min, and the struck bill is HELD.
+  Chrome re-expression (gate precedent): hero keycap = a large mono H glyph over a
+  hairline rule (no box); fixed badge = the same, small, printed in character by
+  character when the hero block leaves; CTA = a typographic line between hairline
+  rules. No orbs, no dot grid, no panels, no borders anywhere.
+  State model: the MARKUP IS THE FINISHED BILL (all items, five strikes, amber
+  2:47 line, total 0 h 21 min). JS rewinds it at boot ONLY when motion is allowed,
+  then replays it on scroll. No JS or prefers-reduced-motion: the completed bill
+  renders as the designed still. body starts class="rm"; JS opts out.
+  Scenario stat (in-scene, not telemetry): 6 asks, 1 needed a person at that
+  moment, 5 did not. 135 min = 2 h 15 min charged; 21 min after snooze. 6:00 PM
+  = This Evening's verified preset resolution. Each figure = the whole charge
+  (the ask plus the climb back in); no research stats claimed.
+  Option: system mono for figures, house sans for prose; WAAPI-free (rAF + CSS
+  transforms); no libraries, no canvas, no external deps.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The bill · AMC Snooze</title>
+<meta name="description" content="Interruption has a price and it is itemized. Snooze strikes five of the six charges off one afternoon's bill.">
+<style>
+  :root{
+    --bg:#030712;
+    --ink:rgba(255,255,255,.88);        /* base: a charge in its normal state */
+    --ink-strong:#fff;
+    --muted:rgba(255,255,255,.34);      /* struck: snoozed, no longer billed here */
+    --amber:#fbbf24;                    /* the one charge that needed you now */
+    --body:#9ca3af;
+    --faint:rgba(255,255,255,.5);
+    --dots:rgba(255,255,255,.18);
+    --rule:rgba(255,255,255,.16);
+    --rule-strong:rgba(255,255,255,.55);
+    --maxw:720px; --sbw:0px;
+    --font:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+    --mono:ui-monospace,'Cascadia Mono','Segoe UI Mono',Consolas,Menlo,monospace;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+  body{background:var(--bg);color:var(--ink);font-family:var(--font);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+  .wrap{width:100%;max-width:var(--maxw);margin:0 auto;padding:0 24px}
+  :focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+
+  /* ── fixed badge: printed in when the hero block leaves; glyphs only ── */
+  .hk-fixed{position:fixed;top:0;left:max(24px,calc((100vw - var(--sbw) - var(--maxw))/2 + 24px));padding:18px 14px 10px 0;background:var(--bg);display:flex;align-items:baseline;gap:10px;z-index:20;font-family:var(--mono);visibility:hidden}
+  .hk-fixed.on{visibility:visible}
+  body.rm .hk-fixed{display:none} /* the hero strip carries the key in the still */
+  .hk-fixed .cap{font-size:15px;font-weight:700;color:var(--ink);border-bottom:1px solid var(--rule-strong);padding:0 2px 1px}
+  .hk-fixed .name{font-size:11px;font-weight:600;letter-spacing:.14em;color:var(--faint)}
+
+  /* ── hero strip: the keycap as pure type ── */
+  .strip{display:flex;align-items:baseline;gap:16px;margin-bottom:30px;font-family:var(--mono)}
+  .strip .cap{font-size:42px;font-weight:700;line-height:1;color:var(--ink-strong);border-bottom:1px solid var(--rule-strong);padding:0 4px 4px}
+  .strip .lab{font-size:12px;font-weight:600;letter-spacing:.18em;color:var(--faint)}
+
+  h1{font-size:clamp(2.1rem,5.4vw,3.2rem);font-weight:700;line-height:1.12;letter-spacing:-.02em;color:var(--ink-strong)}
+  h2{font-size:clamp(1.4rem,3vw,1.95rem);font-weight:700;line-height:1.22;letter-spacing:-.015em;color:var(--ink-strong)}
+  p{color:var(--body);font-size:1.05rem;line-height:1.66;margin-top:14px;max-width:600px}
+  p strong{color:rgba(255,255,255,.85);font-weight:600}
+  .kbd{font-family:var(--mono);font-weight:700;color:var(--ink);border-bottom:1px solid var(--rule-strong);padding:0 2px 1px}
+
+  /* ── the receipt ── */
+  .rc{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:clamp(13.5px,1.75vw,16.5px);line-height:1.5;color:var(--ink)}
+  .rc-head{margin-top:8vh}
+  .rc-head .t1{letter-spacing:.34em;color:var(--ink-strong);font-weight:700}
+  .rc-head .t2,.rc-head .t3{letter-spacing:.14em;color:var(--faint);font-size:.85em;margin-top:6px}
+  .rrule{border:0;border-top:1px solid var(--rule);margin:18px 0;transform-origin:left}
+  .rrule.heavy{border-top:1px solid var(--rule-strong)}
+  .rrule.dbl{border-top:3px double var(--rule-strong)}
+
+  .li{display:flex;align-items:baseline;gap:10px;position:relative;padding:7px 0;white-space:nowrap}
+  .li .tm{flex:0 0 auto;color:var(--faint);font-size:.86em;min-width:7.2ch}
+  .li .ds{flex:0 1 auto;overflow:hidden;text-overflow:clip}
+  .li .ld{flex:1 1 12px;overflow:hidden;color:var(--dots);letter-spacing:.35em;min-width:12px}
+  .li .ct{flex:0 0 auto;text-align:right;min-width:8ch}
+  .li .sub{position:static}
+  .li-sub{display:flex;gap:10px;padding:0 0 7px;white-space:nowrap;font-size:.82em;color:var(--faint)}
+  .li-sub .pad{flex:0 0 auto;min-width:7.2ch}
+  .li-sub .tx{flex:0 1 auto}
+  /* strike: a hairline rule drawn across the line, left to right */
+  .li .stk{position:absolute;left:0;right:0;top:calc(50% - 1px);height:1.5px;background:rgba(255,255,255,.72);transform:scaleX(0);transform-origin:left}
+  .li.struck .stk{transform:scaleX(1)}
+  .li.struck .ds,.li.struck .ct,.li.struck .tm{color:var(--muted)}
+  .li.struck + .li-sub{color:rgba(255,255,255,.22)}
+  .li.amber .tm,.li.amber .ds,.li.amber .ct{color:var(--amber)}
+  .li.zero .ds,.li.zero .ct{color:var(--ink)}
+  .li.zero .tm{color:var(--faint)}
+
+  /* running total: sticky while the items scroll, settles in flow after them */
+  .runwrap{position:relative}
+  .runtotal{position:sticky;bottom:0;background:var(--bg);padding:10px 0 14px;border-top:1px solid var(--rule);display:flex;align-items:baseline;gap:10px;font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:clamp(13.5px,1.75vw,16.5px);white-space:nowrap;z-index:5}
+  .runtotal .lb{letter-spacing:.14em;font-size:.86em;color:var(--faint)}
+  .runtotal .ld{flex:1;overflow:hidden;color:var(--dots);letter-spacing:.35em}
+  .runtotal .fig{text-align:right;color:var(--ink-strong);font-weight:700}
+
+  /* odometer: digits roll because the arithmetic changed */
+  .odo{display:inline-flex}
+  .od{display:inline-block;height:1.5em;line-height:1.5em;overflow:hidden;vertical-align:baseline}
+  .ods{display:block;transition:transform .42s cubic-bezier(.3,.1,.2,1)}
+  .ods span{display:block;height:1.5em;line-height:1.5em}
+  body.rm .ods{transition:none}
+
+  /* totals block */
+  .sumline{display:flex;align-items:baseline;gap:10px;padding:6px 0;white-space:nowrap}
+  .sumline .lb{letter-spacing:.14em;font-size:.86em;color:var(--faint)}
+  .sumline .ld{flex:1;overflow:hidden;color:var(--dots);letter-spacing:.35em}
+  .sumline .fig{text-align:right;color:var(--ink)}
+  .total{display:flex;align-items:baseline;gap:12px;padding:12px 0 2px;white-space:nowrap}
+  .total .lb{letter-spacing:.14em;font-weight:700;color:var(--ink-strong)}
+  .total .ld{flex:1;overflow:hidden;color:var(--dots);letter-spacing:.35em}
+  .total .fig{font-size:1.45em;font-weight:700;color:var(--ink-strong)}
+  .was{position:relative;display:inline-block;margin-top:8px;color:var(--muted);font-size:.9em}
+  .was .stk2{position:absolute;left:0;right:0;top:calc(50% - .5px);height:1px;background:rgba(255,255,255,.5);transform:scaleX(0);transform-origin:left}
+  .was.on .stk2{transform:scaleX(1)}
+
+  /* prose blocks sit inside the same column as the bill */
+  .memo{margin:9vh 0 5vh}
+  .memo.tight{margin:6vh 0 4vh}
+
+  .steps{margin:20px 0 0;padding:0;list-style:none}
+  .steps li{color:var(--body);font-size:1.02rem;line-height:1.62;margin-top:12px;padding-left:34px;position:relative;max-width:600px}
+  .steps li .no{position:absolute;left:0;top:0;color:var(--ink);font-family:var(--mono);font-weight:700}
+
+  /* hero */
+  .hero{min-height:92vh;display:flex;flex-direction:column;justify-content:center;padding-top:10vh}
+  .scrollhint{font-family:var(--mono);font-size:11px;letter-spacing:.3em;color:var(--faint);margin-top:9vh}
+
+  /* close */
+  .closeblock{margin:16vh 0 0;font-family:var(--mono)}
+  .cta-kick{letter-spacing:.3em;font-size:.85em;color:var(--faint);text-align:center}
+  .cta{display:block;text-align:center;font-family:var(--mono);font-weight:700;font-size:clamp(1.15rem,2.6vw,1.6rem);letter-spacing:.22em;color:var(--ink-strong);text-decoration:none;padding:18px 0}
+  .cta:hover{color:#fff;letter-spacing:.26em;transition:letter-spacing .2s}
+  body.rm .cta:hover{letter-spacing:.22em}
+  .cta-sub{text-align:center;color:var(--faint);font-size:.86em;letter-spacing:.04em}
+  .signoff{text-align:center;letter-spacing:.34em;font-size:.85em;color:var(--faint);margin:12vh 0 3vh}
+  .fineprint{font-family:var(--font);text-align:center;color:var(--faint);font-size:12.5px;line-height:1.7;max-width:560px;margin:0 auto;padding-bottom:9vh}
+
+  /* printable units: hidden until they itemize (JS rewinds; markup = finished bill) */
+  .pr .ch{visibility:hidden}
+  .pr.done .ch{visibility:visible}
+
+  @media(max-width:560px){
+    .rc{font-size:12.5px}
+    .li .tm,.li-sub .pad{min-width:6.4ch}
+    .li .ds{white-space:normal}
+    .strip .cap{font-size:34px}
+    .memo{margin:7vh 0 4vh}
+  }
+</style>
+</head>
+<body class="rm">
+<!-- fixed badge (glyph keycap, printed in on hero exit) -->
+<div class="hk-fixed" id="hkf" aria-hidden="true"><span class="cap">H</span><span class="name">SNOOZE</span></div>
+
+<main class="wrap">
+
+  <!-- ══ HERO ══════════════════════════════════════════════════════════ -->
+  <!-- CLAIM: interruption has a price and it arrives itemized, like any bill -->
+  <section class="hero" id="s-hero">
+    <div class="hero-head" id="heroHead">
+      <div class="strip"><span class="cap">H</span><span class="lab">SNOOZE</span></div>
+      <h1>The bill</h1>
+      <p>Interruption has a price. You have been paying it all day without reading
+      the line items. Here is one afternoon, itemized.</p>
+    </div>
+
+    <div class="rc rc-head" id="rcHead">
+      <div class="t1 pr" data-print>ATTENTION</div>
+      <div class="t2 pr" data-print>STATEMENT OF CHARGES</div>
+      <div class="t3 pr" data-print>MONDAY · 12:00 PM TO 6:00 PM</div>
+      <hr class="rrule" data-rule>
+      <div class="li struck pr" data-print id="item1">
+        <span class="tm">12:41 PM</span><span class="ds">deploy key, y or n</span><span class="ld" aria-hidden="true">····································</span><span class="ct">18 min</span>
+        <span class="stk" aria-hidden="true"></span>
+      </div>
+      <div class="li-sub pr" data-print><span class="pad"></span><span class="tx">incl. 14 min getting back in</span></div>
+    </div>
+
+    <div class="scrollhint">SCROLL FOR THE LINE ITEMS</div>
+  </section>
+
+  <!-- ══ PROBLEM ═══════════════════════════════════════════════════════ -->
+  <section id="s-problem">
+    <div class="memo">
+      <h2>Six asks landed</h2>
+      <p>One of them needed you at the moment it arrived. The other five did not.
+      All six were billed the same way, because an ask that lands mid focus
+      charges twice: <strong>the minutes it takes, then the minutes it takes to
+      get back into what you were doing.</strong> Each figure below is the whole
+      charge.</p>
+    </div>
+
+    <!-- CLAIM: every ask that lands mid focus runs up the same tab, urgent or not -->
+    <div class="rc runwrap" id="ledger">
+      <div class="li struck pr" data-print data-io id="item2">
+        <span class="tm">1:15 PM</span><span class="ds">which API, old or new</span><span class="ld" aria-hidden="true">····································</span><span class="ct">26 min</span>
+        <span class="stk" aria-hidden="true"></span>
+      </div>
+      <div class="li-sub pr" data-print data-io><span class="pad"></span><span class="tx">incl. 19 min getting back in</span></div>
+
+      <div class="li struck pr" data-print data-io id="item3">
+        <span class="tm">2:02 PM</span><span class="ds">done, wants a review</span><span class="ld" aria-hidden="true">····································</span><span class="ct">17 min</span>
+        <span class="stk" aria-hidden="true"></span>
+      </div>
+      <div class="li-sub pr" data-print data-io><span class="pad"></span><span class="tx">incl. 12 min getting back in</span></div>
+
+      <div class="li amber pr" data-print data-io id="item4">
+        <span class="tm">2:47 PM</span><span class="ds">prod alert, checkout down</span><span class="ld" aria-hidden="true">····································</span><span class="ct">21 min</span>
+        <span class="stk" aria-hidden="true"></span>
+      </div>
+      <div class="li-sub pr" data-print data-io><span class="pad"></span><span class="tx">incl. 16 min getting back in</span></div>
+
+      <div class="li struck pr" data-print data-io id="item5">
+        <span class="tm">3:38 PM</span><span class="ds">merge conflict, your call</span><span class="ld" aria-hidden="true">····································</span><span class="ct">29 min</span>
+        <span class="stk" aria-hidden="true"></span>
+      </div>
+      <div class="li-sub pr" data-print data-io><span class="pad"></span><span class="tx">incl. 21 min getting back in</span></div>
+
+      <div class="li struck pr" data-print data-io id="item6">
+        <span class="tm">4:21 PM</span><span class="ds">"continue?"</span><span class="ld" aria-hidden="true">····································</span><span class="ct">24 min</span>
+        <span class="stk" aria-hidden="true"></span>
+      </div>
+      <div class="li-sub pr" data-print data-io><span class="pad"></span><span class="tx">incl. 20 min getting back in</span></div>
+
+      <!-- prints only after the strike sequence: the same five asks, re-billed at the time you picked -->
+      <div class="li zero pr" data-print id="itemZero">
+        <span class="tm">6:00 PM</span><span class="ds">five asks, met on schedule</span><span class="ld" aria-hidden="true">····································</span><span class="ct">0 min</span>
+      </div>
+      <div class="li-sub pr" data-print id="itemZeroSub"><span class="pad"></span><span class="tx">one sitting, nothing to climb back into</span></div>
+
+      <!-- CLAIM: the afternoon's interruption tab climbs further than it reads -->
+      <div class="runtotal" id="runtotal">
+        <span class="lb">RUNNING TOTAL</span><span class="ld" aria-hidden="true">····································</span><span class="fig" id="runfig">0 h 21 min</span>
+      </div>
+    </div>
+
+    <div class="memo tight">
+      <p>Two hours and fifteen minutes, in eighteen to twenty-nine minute bites
+      you never itemized. You answered every one, and answering felt fast. The
+      figures are what it actually cost.</p>
+    </div>
+  </section>
+
+  <!-- ══ MECHANISM ═════════════════════════════════════════════════════ -->
+  <section id="s-mech">
+    <div class="memo" id="mechIntro">
+      <h2>Snooze strikes the charge</h2>
+      <!-- CLAIM: snoozed asks stop billing you: they wait for the time you picked -->
+      <p>Snooze is one key. Press <span class="kbd">H</span> on a session and give
+      its ask a time. It leaves your list, nothing from it gets through before
+      that time, and it walks back in exactly then. <strong>The ask still gets
+      answered. It just stops landing mid focus, which is the part you were
+      billed for.</strong></p>
+      <p>Watch what that does to the bill. Five of the six get a time. The 2:47
+      alert does not, because checkout was down and that one really was worth
+      taking at once.</p>
+    </div>
+
+    <div class="memo tight" id="steps">
+      <ol class="steps">
+        <li><span class="no">1</span>Click the session. Press <span class="kbd">H</span>.
+        Or right-click it and pick Snooze.</li>
+        <li><span class="no">2</span>Pick a preset or type a time. Even "tomorow 6pm"
+        works, typos included. It reads the time back before it commits.</li>
+        <li><span class="no">3</span>The ask leaves your list and returns at your
+        time. Nothing gets through earlier.</li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ══ PROOF ═════════════════════════════════════════════════════════ -->
+  <section id="s-proof">
+    <!-- CLAIM: the real bill was one alert; the other five charges never had to exist -->
+    <div class="rc" id="proofBlock">
+      <hr class="rrule heavy" data-rule>
+      <div class="sumline pr" data-print><span class="lb">ASKS BILLED</span><span class="ld">····································</span><span class="fig">6</span></div>
+      <div class="sumline pr" data-print><span class="lb">STRUCK BY SNOOZE</span><span class="ld">····································</span><span class="fig">5</span></div>
+      <hr class="rrule dbl" data-rule>
+      <div class="total">
+        <span class="lb pr" data-print>TOTAL ATTENTION CHARGED</span><span class="ld"></span><span class="fig" id="totalfig">0 h 21 min</span>
+      </div>
+      <div class="was on" id="was">was 2 h 15 min<span class="stk2" aria-hidden="true"></span></div>
+    </div>
+
+    <div class="memo tight">
+      <p>Twenty-one minutes. That was the whole afternoon's real bill: one alert
+      that needed a person at 2:47, taken at 2:47. The other five ran a tab of
+      <strong>1 hour 54 minutes you never had to pay.</strong> They still got
+      answered, together, at 6:00. The struck lines stay on the bill because you
+      did pay them, this time.</p>
+    </div>
+  </section>
+
+  <!-- ══ CLOSE ═════════════════════════════════════════════════════════ -->
+  <section id="s-close">
+    <div class="closeblock rc">
+      <hr class="rrule" data-rule>
+      <div class="cta-kick pr" data-print>KEEP THE NEXT AFTERNOON</div>
+      <a class="cta" href="#steps">TEACH ME SNOOZE</a>
+      <div class="cta-sub">or right now: click a running session, press H, pick a time</div>
+      <hr class="rrule" data-rule>
+      <div class="signoff pr" data-print>THANK YOU FOR YOUR ATTENTION</div>
+    </div>
+    <div class="fineprint">The trainer will open here when the Education Hub
+    ships. The figures above are one staged afternoon, not telemetry: six asks,
+    one worth taking the moment it landed. Snooze is on every AMC session today.</div>
+  </section>
+
+</main>
+
+<script>
+/* THE RECEIPT · itemize / tally / strike / recalculate — nothing else moves.
+   The MARKUP is the finished bill (the designed still). With motion allowed, we
+   rewind it at boot and replay each section once as it scrolls in. No loops.
+   Reduced motion / no JS: the markup renders untouched. */
+(function(){
+  "use strict";
+  var CONFIG = {
+    charsPerSec: 64,          /* itemize print speed (chars per second) */
+    ruleMs: 180,              /* hairline rules draw left to right */
+    strikeMs: 260,            /* one strike drawn across a line */
+    strikeGapMs: 620,         /* beat between strikes */
+    recalcMs: 1500,           /* the big rolldown 135 -> 21 */
+    costs: {item1:18,item2:26,item3:17,item4:21,item5:29,item6:24},
+    strikeOrder: ["item6","item5","item3","item2","item1"], /* bottom-up; amber (item4) never struck */
+    totalStart: 135,          /* 2 h 15 min */
+    totalEnd: 21              /* 0 h 21 min */
+  };
+  var STRUCK = ["item1","item2","item3","item5","item6"];
+
+  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches || !window.IntersectionObserver){
+    return; /* body keeps .rm; the markup already is the completed bill */
+  }
+  document.body.classList.remove("rm");
+
+  var runfig = document.getElementById("runfig");
+  var totalfig = document.getElementById("totalfig");
+
+  /* ── odometer: per-digit strips; digits roll only when arithmetic changes ── */
+  function fmt(minutes){
+    var h = Math.floor(minutes/60), m = minutes%60;
+    /* NBSP: plain spaces collapse between flex items */
+    return [ {d:1,v:h}, {v:" h "}, {d:1,v:Math.floor(m/10)}, {d:1,v:m%10}, {v:" min"} ];
+  }
+  function label(host, minutes){
+    var h = Math.floor(minutes/60), m = minutes%60;
+    host.setAttribute("aria-label", h+" h "+m+" min");
+  }
+  function makeOdo(host, minutes){
+    host.innerHTML = "";
+    var parts = fmt(minutes);
+    var wrap = document.createElement("span"); wrap.className = "odo"; wrap.setAttribute("aria-hidden","true");
+    parts.forEach(function(p){
+      if(p.d){
+        var od = document.createElement("span"); od.className = "od";
+        var s = document.createElement("span"); s.className = "ods";
+        for(var i=0;i<10;i++){ var d=document.createElement("span"); d.textContent=i; s.appendChild(d); }
+        s.style.transform = "translateY(calc(-"+p.v+" * 1.5em))";
+        od.appendChild(s); wrap.appendChild(od); p.el = s;
+      } else {
+        var t = document.createElement("span"); t.textContent = p.v; wrap.appendChild(t);
+      }
+    });
+    host.appendChild(wrap);
+    host._parts = parts;
+    label(host, minutes);
+  }
+  function setOdo(host, minutes){
+    if(!host._parts){ makeOdo(host, minutes); return; }
+    var parts = fmt(minutes), cur = host._parts.filter(function(p){return p.d;}), di = 0;
+    parts.forEach(function(p){ if(p.d){ cur[di].el.style.transform = "translateY(calc(-"+p.v+" * 1.5em))"; di++; } });
+    label(host, minutes);
+  }
+
+  /* ── itemize: wrap text in char spans, reveal in order (a line printing) ── */
+  function wrapChars(el){
+    if(el._wrapped) return; el._wrapped = true;
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null), nodes = [], n;
+    while((n = walker.nextNode())) nodes.push(n);
+    nodes.forEach(function(node){
+      var parent = node.parentNode;
+      if(parent.classList && parent.classList.contains("ld")){ parent.classList.add("ch"); return; }
+      var frag = document.createDocumentFragment(), txt = node.nodeValue;
+      for(var i=0;i<txt.length;i++){
+        var sp = document.createElement("span"); sp.className = "ch"; sp.textContent = txt[i];
+        frag.appendChild(sp);
+      }
+      parent.replaceChild(frag, node);
+    });
+  }
+  function printLine(el, done, instant){
+    if(el._printed){ if(done) done(); return; }
+    el._printed = true;
+    var chs = el.querySelectorAll(".ch"), i = 0;
+    el.style.visibility = "visible";
+    if(instant){
+      for(;i<chs.length;i++) chs[i].style.visibility = "visible";
+      el.classList.add("done"); if(done) done(); return;
+    }
+    var perFrame = Math.max(1, Math.round(CONFIG.charsPerSec/60));
+    (function step(){
+      var k = perFrame;
+      while(k-- && i < chs.length){ chs[i++].style.visibility = "visible"; }
+      if(i < chs.length) requestAnimationFrame(step);
+      else { el.classList.add("done"); if(done) done(); }
+    })();
+  }
+  function drawRule(el, done, instant){
+    if(el._drawn){ if(done) done(); return; }
+    el._drawn = true;
+    if(instant){ el.style.visibility = "visible"; if(done) done(); return; }
+    el.style.transform = "scaleX(0)"; el.style.visibility = "visible";
+    el.style.transition = "transform "+CONFIG.ruleMs+"ms linear";
+    requestAnimationFrame(function(){ requestAnimationFrame(function(){
+      el.style.transform = "scaleX(1)";
+      setTimeout(function(){ if(done) done(); }, CONFIG.ruleMs);
+    });});
+  }
+
+  /* ── rewind the finished bill to its pre-state ── */
+  document.querySelectorAll("[data-print]").forEach(function(el){ wrapChars(el); el.style.visibility = "hidden"; });
+  document.querySelectorAll("[data-rule]").forEach(function(r){ r.style.visibility = "hidden"; });
+  STRUCK.forEach(function(id){ document.getElementById(id).classList.remove("struck"); });
+  document.getElementById("item4").classList.remove("amber");
+  var was = document.getElementById("was");
+  was.classList.remove("on"); was.style.visibility = "hidden";
+  makeOdo(runfig, 0);
+  makeOdo(totalfig, CONFIG.totalEnd); totalfig.parentNode.style.visibility = "hidden";
+
+  var running = 0;
+  function addItem(cost){ running += cost; setOdo(runfig, running); }
+  function itemDone(el, instant){
+    printLine(el, function(){
+      if(el.classList.contains("li") && CONFIG.costs[el.id] && !el._tallied){
+        el._tallied = true; addItem(CONFIG.costs[el.id]);
+      }
+    }, instant);
+  }
+  /* jump-past safety: force the ledger complete before any later beat runs */
+  function finishItems(){
+    document.querySelectorAll("#rcHead [data-print], #ledger [data-io]").forEach(function(el){
+      if(el.id === "itemZero" || el.id === "itemZeroSub") return;
+      itemDone(el, true);
+    });
+    drawRule(document.querySelector("#rcHead [data-rule]"), null, true);
+  }
+
+  /* ── strike: rule drawn across, ink dims, the tally rolls down ── */
+  function strike(id, newTotal, done, instant){
+    var li = document.getElementById(id), stk = li.querySelector(".stk");
+    if(instant){ li.classList.add("struck"); setOdo(runfig, newTotal); if(done) done(); return; }
+    stk.style.transition = "transform "+CONFIG.strikeMs+"ms cubic-bezier(.4,0,.6,1)";
+    li.classList.add("struck");
+    setTimeout(function(){
+      setOdo(runfig, newTotal);
+      if(done) setTimeout(done, CONFIG.strikeGapMs - CONFIG.strikeMs);
+    }, CONFIG.strikeMs);
+  }
+  var strikesStarted = false, strikesDone = false;
+  function runStrikes(instant, done){
+    if(strikesDone){ if(done) done(); return; }
+    if(strikesStarted && !instant){ return; }
+    strikesStarted = true;
+    finishItems();
+    var order = CONFIG.strikeOrder.slice(), total = CONFIG.totalStart, i = 0;
+    (function next(){
+      if(i < order.length){
+        var id = order[i++]; total -= CONFIG.costs[id];
+        strike(id, total, next, instant);
+      } else {
+        strikesDone = true;
+        /* CLAIM (amber): the one charge that was worth taking at once */
+        document.getElementById("item4").classList.add("amber");
+        printLine(document.getElementById("itemZero"), function(){
+          printLine(document.getElementById("itemZeroSub"), done, instant);
+        }, instant);
+      }
+    })();
+  }
+
+  /* ── hero: fires on load (it is the first thing in view) ── */
+  var rcHead = document.getElementById("rcHead");
+  var headSeq = [rcHead.querySelector(".t1"), rcHead.querySelector(".t2"), rcHead.querySelector(".t3")];
+  var headRule = rcHead.querySelector("[data-rule]");
+  var hi = 0;
+  function heroNext(){
+    if(hi < headSeq.length){ printLine(headSeq[hi++], function(){ setTimeout(heroNext, 120); }); }
+    else if(hi === headSeq.length){ hi++; drawRule(headRule, heroNext); }
+    else {
+      itemDone(document.getElementById("item1"));
+      setTimeout(function(){ printLine(document.getElementById("item1").nextElementSibling); }, 380);
+    }
+  }
+  setTimeout(heroNext, 420);
+
+  /* ── problem: each line itemizes once as it enters ── */
+  var itemIO = new IntersectionObserver(function(entries){
+    entries.forEach(function(e){
+      if(!e.isIntersecting) return;
+      itemIO.unobserve(e.target);
+      itemDone(e.target);
+    });
+  }, {threshold:.6});
+  document.querySelectorAll("[data-io]").forEach(function(el){ itemIO.observe(el); });
+
+  /* ── mechanism: the strike sequence, one-shot ── */
+  var mechIO = new IntersectionObserver(function(entries){
+    entries.forEach(function(e){
+      if(!e.isIntersecting || strikesStarted) return;
+      mechIO.disconnect();
+      runStrikes(false);
+    });
+  }, {threshold:.5});
+  mechIO.observe(document.getElementById("mechIntro"));
+
+  /* ── proof: the formal total recalculates downward, digits rolling ── */
+  var proofOnce = false;
+  var proofIO = new IntersectionObserver(function(entries){
+    entries.forEach(function(e){
+      if(!e.isIntersecting || proofOnce) return;
+      proofOnce = true; proofIO.disconnect();
+      var go = function(){
+        var pb = document.getElementById("proofBlock");
+        var seq = pb.querySelectorAll(".pr");
+        var rules = pb.querySelectorAll("[data-rule]");
+        drawRule(rules[0], function(){
+          printLine(seq[0], function(){ printLine(seq[1], function(){
+            drawRule(rules[1], function(){
+              totalfig.parentNode.style.visibility = "visible";
+              printLine(seq[2], function(){
+                /* CLAIM (recalculate): the afternoon's real bill was 21 minutes */
+                makeOdo(totalfig, CONFIG.totalStart);
+                var t0 = null;
+                function ease(x){ return 1 - Math.pow(1-x, 3); }
+                requestAnimationFrame(function roll(ts){
+                  if(!t0) t0 = ts;
+                  var p = Math.min(1, (ts-t0)/CONFIG.recalcMs);
+                  setOdo(totalfig, Math.round(CONFIG.totalStart - (CONFIG.totalStart - CONFIG.totalEnd)*ease(p)));
+                  if(p < 1) requestAnimationFrame(roll);
+                  else {
+                    was.style.visibility = "visible";
+                    was.querySelector(".stk2").style.transition = "transform 320ms cubic-bezier(.4,0,.6,1)";
+                    requestAnimationFrame(function(){ was.classList.add("on"); });
+                  }
+                });
+              });
+            });
+          });});
+        });
+      };
+      if(strikesDone) go();
+      else if(strikesStarted){ var w = setInterval(function(){ if(strikesDone){ clearInterval(w); go(); } }, 200); }
+      else runStrikes(true, go); /* jumped past the mechanism: settle it instantly */
+    });
+  }, {threshold:.5});
+  proofIO.observe(document.getElementById("proofBlock"));
+
+  /* ── close lines print once ── */
+  var closeIO = new IntersectionObserver(function(entries){
+    entries.forEach(function(e){
+      if(!e.isIntersecting) return; closeIO.unobserve(e.target);
+      if(e.target.hasAttribute("data-rule")) drawRule(e.target);
+      else printLine(e.target);
+    });
+  }, {threshold:.6});
+  document.querySelectorAll("#s-close [data-print], #s-close [data-rule]").forEach(function(el){ closeIO.observe(el); });
+
+  /* ── fixed badge: prints in when the whole hero head leaves; opaque plate ── */
+  var hkf = document.getElementById("hkf");
+  new IntersectionObserver(function(entries){
+    entries.forEach(function(e){ hkf.classList.toggle("on", !e.isIntersecting); });
+  }, {threshold:0}).observe(document.getElementById("heroHead"));
+})();
+</script>
+<script>
+/* round-7 fleet standard: --sbw = real scrollbar width so badge x == column x */
+(function(){var s=window.innerWidth-document.documentElement.clientWidth;
+document.documentElement.style.setProperty("--sbw",(s>0?s:0)+"px");})();
+</script>
+</body>
+</html>
